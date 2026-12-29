@@ -1,0 +1,19 @@
+# Local archives, machine-specific previews and generated binaries
+/archive/
+/*.png
+*.exe
+*.dll
+*.pdb
+*.zip
+/GrantDock.*
+/*.log
+/*-error.txt
+
+# Build outputs and editor state
+target/
+bin/
+obj/
+.vs/
+.idea/
+*.user
+*.suo
