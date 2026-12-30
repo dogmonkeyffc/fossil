@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Management;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
@@ -12,10 +13,18 @@ sealed class Sensors {
     [DllImport("kernel32.dll")]
     static extern bool DeviceIoControl(SafeFileHandle handle,uint code,byte[] query,int length,[Out]byte[] buffer,int size,out int returned,IntPtr overlapped);
     long idle,total;
-    int disk=1,cycles;
-    string board="—";
+    volatile int disk;
+    int cycles,gpuCycles;
+    bool diskSelected;
+    readonly object sampleLock=new object();
+    readonly string[] cached={"—","—","—","—","—","—"};
+    readonly bool[] pending=new bool[6];
     public Sensors(){
         Cpu();
+    }
+    void SelectDisk(){
+        if(diskSelected)return;
+        diskSelected=true;
         try{
             using(var query=new ManagementObjectSearcher("SELECT Index,Model FROM Win32_DiskDrive"))
             foreach(ManagementObject drive in query.Get()){
@@ -37,6 +46,7 @@ sealed class Sensors {
         return GlobalMemoryStatusEx(data)?BitConverter.ToUInt32(data,4)+"%":"—";
     }
     string DiskTemp(){
+        SelectDisk();
         using(var h=CreateFile(@"\\.\PhysicalDrive"+disk,0,3,IntPtr.Zero,3,0,IntPtr.Zero)){
             if(h.IsInvalid)return "—";
             byte[] query=new byte[12],buf=new byte[1024];query[0]=52;
@@ -101,17 +111,38 @@ sealed class Sensors {
     }
     string Gpu(){
         try{
-            if(gpu==IntPtr.Zero&&cycles%30==0)gpu=FindGpu();
+            if(gpu==IntPtr.Zero&&gpuCycles++%30==0)gpu=FindGpu();
             double value;
             if(gpu!=IntPtr.Zero&&zesTemperatureGetState(gpu,out value)==0&&value>0&&value<150)return Math.Round(value)+"°C";
             gpu=IntPtr.Zero;
         }catch{}
         return "—";
     }
+    void Refresh(int index,Func<string> read){
+        lock(sampleLock){
+            if(pending[index])return;
+            pending[index]=true;
+        }
+        ThreadPool.QueueUserWorkItem(delegate{
+            string value="—";
+            try{value=read();}catch(Exception){}
+            finally{
+                lock(sampleLock){cached[index]=value;pending[index]=false;}
+            }
+        });
+    }
     public string[] Read(){
-        if(cycles%(board=="—"?30:3)==0)board=Board();
-        var values=new[]{Cpu(),Memory(),DiskTemp(),Busy(),board,Gpu()};
+        // Slow or stuck hardware providers must not hold up the other readings.
+        Refresh(2,DiskTemp);
+        Refresh(3,Busy);
+        bool readBoard;
+        lock(sampleLock)readBoard=cycles%(cached[4]=="—"?30:3)==0;
+        if(readBoard)Refresh(4,Board);
+        Refresh(5,Gpu);
         cycles++;
-        return values;
+        lock(sampleLock){
+            cached[0]=Cpu();cached[1]=Memory();
+            return (string[])cached.Clone();
+        }
     }
 }
