@@ -16,54 +16,61 @@ partial class Bar {
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr window,StringBuilder name,int max);
     [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr window,int index);
     [DllImport("dwmapi.dll")]static extern int DwmGetWindowAttribute(IntPtr window,int attr,out int data,int bytes);
+    [DllImport("user32.dll")]static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr hwnd,int command);
+    [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr hwnd,StringBuilder text,int max);
+
     class Mark {
-        public string key;
+        public AppIdentity app;
+        public List<AppWindow> windows=new List<AppWindow>();
         public Border dot=new Border{Height=3,Width=3,CornerRadius=new CornerRadius(2),IsHitTestVisible=false,Visibility=Visibility.Hidden,RenderTransform=new TranslateTransform()};
     }
     readonly Dictionary<Button,Mark> marks=new Dictionary<Button,Mark>();
     void AddMark(Button button,string target){
-        string key=null;
-        switch(target){
-            case terminalApp:key="WindowsTerminal";break;
-            case chatApp:key="ChatGPT";break;
-            case "calc.exe":key="CalculatorApp";break;
-            case "ms-settings:":key="SystemSettings";break;
-            case "https://www.bing.com/":
-                try{var path=BrowserExecutable();if(path!=null)key=Path.GetFileNameWithoutExtension(path);}catch{}
-                break;
-            default:if(target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))key=Path.GetFileNameWithoutExtension(target);break;
-        }
-        var mark=new Mark{key=key};
+        var mark=new Mark{app=AppIdentity.FromTarget(target)};
         marks.Add(button,mark);
         Canvas.SetBottom(mark.dot,2);
         c.Children.Add(mark.dot);
     }
+    static void FocusTask(AppWindow window){
+        if(!window.Current())return;
+        if(IsIconic(window.handle))ShowWindowAsync(window.handle,9);
+        var popup=GetLastActivePopup(window.handle);
+        SetForegroundWindow(IsWindowVisible(popup)?popup:window.handle);
+    }
+    void OpenItem(Button button,string target,string name){
+        if(target=="@start"){ToggleLauncher();return;}
+        var mark=marks[button];
+        if(mark.app.path!=null||mark.app.id!=null){
+            if(mark.windows.Count==0||mark.windows.Exists(w=>!w.Current()))RefreshMarks();
+            if(mark.windows.Count==1){FocusTask(mark.windows[0]);return;}
+            if(mark.windows.Count>1){
+                var menu=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Top};
+                foreach(var window in mark.windows){
+                    var selected=window;
+                    var option=new MenuItem{Header=new TextBlock{Text=String.IsNullOrEmpty(window.title)?name:window.title,
+                        MaxWidth=480,TextTrimming=TextTrimming.CharacterEllipsis}};
+                    option.Click+=(s,e)=>FocusTask(selected);
+                    menu.Items.Add(option);
+                }
+                menu.IsOpen=true;
+                return;
+            }
+            if(TryOpenTray(mark.app.path))return;
+        }
+        try{
+            if(target.StartsWith("shell:"))Process.Start("explorer.exe",target);
+            else Process.Start(target);
+        }catch(Exception ex){MessageBox.Show(ex.Message,name);}
+    }
     void RefreshMarks(){
-        var open=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var names=new Dictionary<int,string>();
-        string front=null;
+        var windows=ReadWindows();
         var active=GetForegroundWindow();
-        EnumWindows((hwnd,state)=>{
-            int cloaked,pid;
-            if(!IsWindowVisible(hwnd)||(GetWindowLong(hwnd,-20)&128)!=0)return true;
-            if(DwmGetWindowAttribute(hwnd,14,out cloaked,4)==0&&cloaked!=0)return true;
-            GetWindowThreadProcessId(hwnd,out pid);
-            string key;
-            if(!names.TryGetValue(pid,out key)){
-                try{using(var process=Process.GetProcessById(pid))key=process.ProcessName;}catch{return true;}
-                names[pid]=key;
-            }
-            if(key.Equals("explorer",StringComparison.OrdinalIgnoreCase)){
-                var cls=new StringBuilder(80);GetClassName(hwnd,cls,80);
-                if(cls.ToString()!="CabinetWClass")return true;
-            }
-            open.Add(key);
-            if(hwnd==active)front=key;
-            return true;
-        },IntPtr.Zero);
         foreach(var m in marks.Values){
-            bool focused=m.key!=null&&String.Equals(m.key,front,StringComparison.OrdinalIgnoreCase);
-            m.dot.Visibility=m.key!=null&&open.Contains(m.key)?Visibility.Visible:Visibility.Hidden;
+            m.windows=windows.FindAll(w=>m.app.Matches(w.app));
+            bool focused=m.windows.Exists(w=>w.handle==active||GetLastActivePopup(w.handle)==active);
+            m.dot.Visibility=m.windows.Count>0?Visibility.Visible:Visibility.Hidden;
             double width=focused?14:3;
             if(m.dot.Width!=width||m.dot.Background==null){
                 m.dot.Width=width;m.dot.Margin=new Thickness(-width/2,0,0,0);
@@ -71,11 +78,32 @@ partial class Bar {
             }
         }
     }
+
+    [DllImport("user32.dll")]static extern bool RegisterShellHookWindow(IntPtr hwnd);
+    [DllImport("user32.dll")]static extern bool DeregisterShellHookWindow(IntPtr hwnd);
     void StartMarks(){
         RefreshMarks();
-        var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-        timer.Tick+=(s,e)=>RefreshMarks();
-        Closed+=(s,e)=>timer.Stop();timer.Start();
+        var hwnd=source.Handle;
+        var message=RegisterWindowMessage("SHELLHOOK");
+        bool hooked=message!=0&&RegisterShellHookWindow(hwnd);
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(hooked?5:1)};
+        System.Windows.Interop.HwndSourceHook listener=delegate(IntPtr h,int msg,IntPtr wp,IntPtr lp,ref bool handled){
+            if(msg==message&&timer.Interval.TotalMilliseconds>100){
+                timer.Stop();
+                timer.Interval=TimeSpan.FromMilliseconds(80);
+                timer.Start();
+            }
+            return IntPtr.Zero;
+        };
+        if(hooked)source.AddHook(listener);
+        timer.Tick+=(s,e)=>{
+            timer.Interval=TimeSpan.FromSeconds(hooked?5:1);
+            RefreshMarks();
+        };
+        Closing+=(s,e)=>{
+            timer.Stop();
+            if(hooked){source.RemoveHook(listener);DeregisterShellHookWindow(hwnd);}
+        };
+        timer.Start();
     }
 }
-

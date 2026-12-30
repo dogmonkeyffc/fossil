@@ -90,7 +90,25 @@ partial class Bar {
     readonly HashSet<string> hiddenTray=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     bool preferencesLoaded;
     Border overflowButton;
+    List<TrayEntry> trayEntries=new List<TrayEntry>();
+    bool TryOpenTray(string path){
+        if(String.IsNullOrEmpty(path))return false;
+        var key=Path.GetFileNameWithoutExtension(path);
+        // Explorer also owns unrelated tray items such as Bluetooth.
+        if(String.Equals(key,"explorer",StringComparison.OrdinalIgnoreCase))return false;
+        var matches=trayEntries.FindAll(item=>String.Equals(KeyFor(item.name),key,StringComparison.OrdinalIgnoreCase));
+        if(matches.Count!=1)return false;
+        // Tooltip aliases alone cannot distinguish installations with the same file name.
+        var processes=System.Diagnostics.Process.GetProcessesByName(key);
+        try{
+            if(!Array.Exists(processes,p=>String.Equals(ProcessIdentity(p.Id).path,path,StringComparison.OrdinalIgnoreCase)))
+                return false;
+        }finally{foreach(var process in processes)process.Dispose();}
+        RunTray(matches[0],false);
+        return true;
+    }
     void DrawInline(List<TrayEntry> apps){
+        trayEntries=apps;
         if(!preferencesLoaded){
             preferencesLoaded=true;
             try{if(File.Exists(hiddenPath))hiddenTray.UnionWith(File.ReadAllLines(hiddenPath));}catch(IOException){}catch(UnauthorizedAccessException){}

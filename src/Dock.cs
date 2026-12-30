@@ -41,7 +41,7 @@ partial class Bar:Window{
  var btn=new Button{Content=new Viewbox{Child=layers},Tag=pin?target:null,Cursor=Cursors.Hand,ToolTip=name,Template=new ControlTemplate(typeof(Button)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))}};
  ToolTipService.SetInitialShowDelay(btn,180);ToolTipService.SetPlacement(btn,System.Windows.Controls.Primitives.PlacementMode.Top);
 
- btn.Click+=(s,e)=>{try{if(target=="@start"){ToggleLauncher();return;}if(target.StartsWith("shell:"))System.Diagnostics.Process.Start("explorer.exe",target);else System.Diagnostics.Process.Start(target);}catch(Exception ex){MessageBox.Show(ex.Message,name);}};
+ btn.Click+=(s,e)=>OpenItem(btn,target,name);
  var menu=new ContextMenu();AddSizes(menu);
  if(pin){
  var remove=new MenuItem{Header="取消固定 "+name};remove.Click+=(s,e)=>{c.Children.Remove(marks[btn].dot);marks.Remove(btn);items.Remove(btn);c.Children.Remove(btn);Save();ResizeDock();};menu.Items.Add(remove);
