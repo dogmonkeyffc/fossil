@@ -17,3 +17,6 @@ obj/
 .idea/
 *.user
 *.suo
+
+# Local reference repositories
+/refs/
