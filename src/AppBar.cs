@@ -62,6 +62,30 @@ partial class Bar {
         if(!IsWindowVisible(hwnd))RestoreTop(hwnd,height);
     }
     int topInset;
+    IntPtr hiddenTaskbar;
+    [DllImport("wtsapi32.dll")]
+    static extern bool WTSRegisterSessionNotification(IntPtr hwnd,uint flags);
+    [DllImport("wtsapi32.dll")]
+    static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
+    readonly System.Windows.Threading.DispatcherTimer unlockTimer=new System.Windows.Threading.DispatcherTimer();
+    bool verifyUnlock;
+
+    void RestoreLayoutAfterUnlock(object sender,EventArgs e){
+        unlockTimer.Stop();
+        if(closed)return;
+        // Explorer can restore the original taskbar and work area independently.
+        if(topInset>0&&hiddenTaskbar==FindWindow("Shell_TrayWnd",null)&&IsWindowVisible(hiddenTaskbar))
+            ShowWindow(hiddenTaskbar,0);
+        allocated=new Box();
+        Place();
+        if(!verifyUnlock){
+            verifyUnlock=true;
+            unlockTimer.Interval=TimeSpan.FromMilliseconds(1600);
+            unlockTimer.Start();
+        }else if(registered){
+            FitStartupWindows(ReadWindows(),true);
+        }
+    }
     Box allocated;
     void HideTaskbar(){
         IntPtr hwnd=FindWindow("Shell_TrayWnd",null);
@@ -72,6 +96,7 @@ partial class Bar {
             var self=System.Diagnostics.Process.GetCurrentProcess();
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(self.MainModule.FileName,"--restore "+self.Id+","+hwnd.ToInt64()+","+area.top){UseShellExecute=false,CreateNoWindow=true,WindowStyle=System.Diagnostics.ProcessWindowStyle.Hidden});
         }catch{return;}
+        hiddenTaskbar=hwnd;
         topInset=area.top;
         Closing+=(s,e)=>RestoreTop(hwnd,topInset);
         ShowWindow(hwnd,0);
@@ -94,8 +119,12 @@ partial class Bar {
         bar.hwnd=source.Handle;
         bar.callback=callback;
         bar.edge=BottomEdge;
+        bool listening=WTSRegisterSessionNotification(bar.hwnd,0);
+        unlockTimer.Tick+=RestoreLayoutAfterUnlock;
         Closing+=(s,e)=>{
             closed=true;
+            unlockTimer.Stop();
+            if(listening)WTSUnRegisterSessionNotification(bar.hwnd);
             if(registered) SHAppBarMessage(RemoveBar,ref bar);
             source.RemoveHook(Receive);
         };
@@ -168,6 +197,16 @@ partial class Bar {
 
     IntPtr Receive(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){
         if(closed)return IntPtr.Zero;
+        const int sessionChange=0x02B1,sessionLock=7,sessionUnlock=8;
+        if(msg==sessionChange){
+            if(wp.ToInt32()==sessionLock)unlockTimer.Stop();
+            if(wp.ToInt32()==sessionUnlock){
+                unlockTimer.Stop();
+                verifyUnlock=false;
+                unlockTimer.Interval=TimeSpan.FromMilliseconds(250);
+                unlockTimer.Start();
+            }
+        }
         if(msg==shellRestart){registered=false;allocated=new Box();topInset=0;}
         if(msg==callback && wp.ToInt32()==2) {
             // ABN_FULLSCREENAPP
