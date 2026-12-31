@@ -101,6 +101,69 @@ partial class Bar {
         };
         HideTaskbar();
         Place();
+        // Let Explorer finish negotiating both edges before adjusting existing windows.
+        var startup=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(1600)};
+        var maximized=new System.Collections.Generic.List<AppWindow>();
+        bool verify=false;
+        startup.Tick+=(s,e)=>{
+            startup.Stop();
+            if(closed||!registered)return;
+            FitStartupWindows(maximized,verify);
+            // Some maximized apps initially move without accepting the new height.
+            if(!verify&&maximized.Count>0){
+                verify=true;
+                startup.Interval=TimeSpan.FromMilliseconds(400);
+                startup.Start();
+            }
+        };
+        startup.Start();
+    }
+
+    [DllImport("user32.dll")]static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")]static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+    [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,uint flags);
+    [DllImport("dwmapi.dll",EntryPoint="DwmGetWindowAttribute")]
+    static extern int ReadFrame(IntPtr hwnd,int attribute,out Box bounds,int size);
+
+    void FitStartupWindows(System.Collections.Generic.List<AppWindow> maximized,bool verify){
+        var monitor=MonitorFromWindow(bar.hwnd,0);
+        var area=new Box();
+        if(monitor==IntPtr.Zero||!SystemParametersInfo(48,0,ref area,0))return;
+        area.bottom=Math.Min(area.bottom,allocated.top);
+        if(area.bottom<=area.top)return;
+        foreach(var window in verify?maximized:ReadWindows()){
+            var h=window.handle;
+            if(MonitorFromWindow(h,0)!=monitor||IsIconic(h)||!window.Current())continue;
+            if(verify&&!IsZoomed(h))continue;
+            if(!verify&&IsZoomed(h))maximized.Add(window);
+            FitWindow(h,area);
+        }
+    }
+    static void FitWindow(IntPtr h,Box area){
+        const int resizeFrame=0x40000,caption=0xc00000;
+        int style=GetWindowLong(h,-16);
+        if((style&resizeFrame)==0||(style&caption)!=caption)return;
+        Box rect,frame;
+        if(!GetWindowRect(h,out rect))return;
+        if(ReadFrame(h,9,out frame,Marshal.SizeOf(typeof(Box)))!=0)frame=rect;
+        if(frame.top<=0&&frame.bottom>=GetSystemMetrics(1)&&frame.left<=0&&frame.right>=GetSystemMetrics(0))return;
+        int top,bottom;
+        if(IsZoomed(h)){
+            // Maximized windows extend past the work area by an invisible resize border.
+            int border=Math.Max(0,(rect.right-rect.left-(area.right-area.left))/2);
+            top=area.top-border;
+            bottom=area.bottom+border;
+        }else{
+            // Preserve horizontal placement and avoid changing windows spanning monitors.
+            if(frame.left<0||frame.right>GetSystemMetrics(0))return;
+            int height=Math.Min(frame.bottom-frame.top,area.bottom-area.top);
+            int y=Math.Max(area.top,Math.Min(frame.top,area.bottom-height));
+            top=y+(rect.top-frame.top);
+            bottom=y+height+(rect.bottom-frame.bottom);
+        }
+        if(bottom<=top||(top==rect.top&&bottom==rect.bottom))return;
+        const uint noZOrder=4,noActivate=16,asyncPosition=0x4000;
+        SetWindowPos(h,IntPtr.Zero,rect.left,top,rect.right-rect.left,bottom-top,noZOrder|noActivate|asyncPosition);
     }
 
     IntPtr Receive(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){
