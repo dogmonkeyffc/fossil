@@ -89,7 +89,7 @@ partial class Bar {
             if(TryOpenTray(mark.app.path))return;
         }
         try{
-            if(target.StartsWith("shell:"))Process.Start("explorer.exe",target);
+            if(target.StartsWith("shell:"))Process.Start("explorer.exe","\""+target+"\"");
             else Process.Start(target);
         }catch(Exception ex){MessageBox.Show(ex.Message,name);}
     }

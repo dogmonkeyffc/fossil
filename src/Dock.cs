@@ -16,7 +16,7 @@ partial class Bar:Window{
  double u;
  static Color Col(string s){return (Color)ColorConverter.ConvertFromString("#"+s);}
  static Brush Grad(string a,string b){return new LinearGradientBrush(Col(a),Col(b),90);}
- void Add(string name,string target,string glyph,string a,string b){
+ Button Add(string name,string target,string glyph,string a,string b){
  bool pin=glyph=="";
  var face=new Border{Background=Grad(a,b),CornerRadius=new CornerRadius(15),Width=64,Height=64,BorderThickness=new Thickness(1),BorderBrush=new SolidColorBrush(Col("60FFFFFF"))};
  face.Child=new TextBlock{Text=pin?"\uE8B7":glyph,FontFamily=new FontFamily("Segoe MDL2 Assets"),FontSize=39,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
@@ -44,10 +44,10 @@ partial class Bar:Window{
  btn.Click+=(s,e)=>OpenItem(btn,target,name);
  var menu=new ContextMenu();AddSizes(menu);
  if(pin){
- var remove=new MenuItem{Header="取消固定 "+name};remove.Click+=(s,e)=>{c.Children.Remove(marks[btn].dot);marks.Remove(btn);items.Remove(btn);c.Children.Remove(btn);Save();ResizeDock();};menu.Items.Add(remove);
+ var remove=new MenuItem{Header="取消固定 "+name};remove.Click+=(s,e)=>Unpin(btn);menu.Items.Add(remove);
  }
  var quit=new MenuItem{Header="退出 Dock"};quit.Click+=(s,e)=>Close();menu.Items.Add(quit);btn.ContextMenu=menu;
- items.Insert(pin?items.Count-2:items.Count,btn);c.Children.Add(btn);AddMark(btn,target);
+ items.Insert(pin?items.Count-2:items.Count,btn);c.Children.Add(btn);AddMark(btn,target);return btn;
  }
  const string terminalApp=prefix+"Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
  const string chatApp=prefix+"OpenAI.Codex_2p2nqsd0c76g0!App";
@@ -59,11 +59,28 @@ partial class Bar:Window{
      {chatApp,"ChatGPT"},
      {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\Microsoft VS Code\Code.exe"),"VS Code"}
  };
- void Pin(string path){
-     if(items.Count>=22||items.Exists(t=>String.Equals(t.Tag as string,path,StringComparison.OrdinalIgnoreCase)))return;
+ const int MaxDockItems=22;
+ void Unpin(Button button){
+     if(!marks.ContainsKey(button)||button.Tag==null)return;
+     c.Children.Remove(marks[button].dot);
+     marks.Remove(button);
+     items.Remove(button);
+     c.Children.Remove(button);
+     Save();
+     ResizeDock();
+     if(launcher!=null&&launcher.IsVisible&&view==2)Populate();
+ }
+ void Pin(string path,Entry app=null){
+     if(items.Count>=MaxDockItems||items.Exists(t=>String.Equals(t.Tag as string,path,StringComparison.OrdinalIgnoreCase)))return;
      string name;
-     if(regularApps.TryGetValue(path,out name)||File.Exists(path)||Directory.Exists(path))
-         Add(name??Path.GetFileName(path),path,"","8394AC","394864");
+     if(path.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)){
+         if(path.Length==prefix.Length)return;
+         if(app==null)app=catalog.Find(a=>String.Equals(a.path,path,StringComparison.OrdinalIgnoreCase));
+         if(app!=null)name=app.name;
+         else if(!regularApps.TryGetValue(path,out name))name=path.Substring(prefix.Length);
+     }else if(!regularApps.TryGetValue(path,out name)&&!File.Exists(path)&&!Directory.Exists(path))return;
+     var button=Add(name??Path.GetFileName(path),path,"","8394AC","394864");
+     if(app!=null)marks[button].app.path=app.exe;
  }
  void Save(){
  try{File.WriteAllLines(file,items.FindAll(t=>t.Tag!=null).ConvertAll(t=>(string)t.Tag));}catch(Exception ex){MessageBox.Show(ex.Message);}

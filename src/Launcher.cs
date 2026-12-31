@@ -21,7 +21,7 @@ partial class Bar {
     ScrollViewer scroll;
 
     Action firstMatch;
-    class Entry {public string name,path,group,letter;public string[] keys=new string[0];public ImageSource image;}
+    class Entry {public string name,path,group,letter,exe;public string[] keys=new string[0];public ImageSource image;}
     List<Entry> catalog=new List<Entry>();
     const string prefix=@"shell:AppsFolder\";
     [ComImport,Guid("BCC18B79-BA16-442F-80C4-8A59C30C463B"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -104,13 +104,28 @@ partial class Bar {
                 dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
                 foreach(dynamic item in shell.NameSpace("shell:AppsFolder").Items()){
                     string name=item.Name,path=item.Path;
-                    if(!String.IsNullOrEmpty(name)&&!String.IsNullOrEmpty(path))apps.Add(new Entry{name=name,path=prefix+path,letter=Letter(name),group=Classify(name)});
+                    if(String.IsNullOrEmpty(name)||String.IsNullOrEmpty(path))continue;
+                    var entry=new Entry{name=name,path=prefix+path,letter=Letter(name),group=Classify(name)};
+                    try{
+                        string exe=item.ExtendedProperty("System.Link.TargetParsingPath") as string;
+                        if(!String.IsNullOrEmpty(exe)&&exe.EndsWith(".exe",StringComparison.OrdinalIgnoreCase))
+                            entry.exe=exe;
+                    }catch(COMException){}
+                    apps.Add(entry);
                 }
                 var zh=StringComparer.Create(System.Globalization.CultureInfo.GetCultureInfo("zh-CN"),true);
                 apps.Sort((a,b)=>a.letter==b.letter?zh.Compare(a.name,b.name):String.CompareOrdinal(a.letter,b.letter));
             }catch{}
             IndexNames(apps);
-            Dispatcher.BeginInvoke(new Action(()=>{catalog=apps;RefreshCatalogView();}));
+            Dispatcher.BeginInvoke(new Action(()=>{catalog=apps;
+                foreach(var button in items){
+                    var entry=apps.Find(a=>String.Equals(a.path,button.Tag as string,StringComparison.OrdinalIgnoreCase));
+                    if(entry==null)continue;
+                    button.ToolTip=entry.name;
+                    marks[button].app.path=entry.exe;
+                }
+                RefreshMarks();
+                RefreshCatalogView();}));
             foreach(var app in apps){
                 var icon=IconFor(app.path);
                 var entry=app;
@@ -128,6 +143,61 @@ partial class Bar {
 <Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Padding='18,6,18,12' Margin='0' TextElement.Foreground='#F5F5F7' TextElement.FontFamily='Microsoft YaHei UI'>
 
  <Border.Resources>
+  <Style x:Key='GroupPopup' TargetType='ContextMenu'>
+   <Setter Property='FontFamily' Value='Microsoft YaHei UI'/>
+   <Setter Property='FontSize' Value='13'/>
+   <Setter Property='Foreground' Value='#F5F5F7'/>
+   <Setter Property='HasDropShadow' Value='False'/>
+   <Setter Property='Template'>
+    <Setter.Value>
+     <ControlTemplate TargetType='ContextMenu'>
+      <Border Background='#303238' BorderBrush='#42FFFFFF' BorderThickness='1' CornerRadius='12' Padding='5'>
+       <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/>
+      </Border>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key='GroupCommand' TargetType='MenuItem'>
+   <Setter Property='Foreground' Value='#F5F5F7'/>
+   <Setter Property='Template'>
+    <Setter.Value>
+     <ControlTemplate TargetType='MenuItem'>
+      <Grid>
+       <Border x:Name='row' MinWidth='164' Height='34' Padding='10,0' Background='Transparent' CornerRadius='8'>
+        <DockPanel VerticalAlignment='Center'>
+         <Grid Width='26'>
+          <Path x:Name='folder' Visibility='Collapsed' HorizontalAlignment='Left' VerticalAlignment='Center'
+                Data='M1,4 Q1,2 3,2 H6 L8,4 H13 Q15,4 15,6 V12 Q15,14 13,14 H3 Q1,14 1,12 Z M1,6 H15'
+                Stroke='#CDDBEE' StrokeThickness='1.3' StrokeLineJoin='Round'/>
+          <TextBlock x:Name='symbol'  Text='{Binding Tag,RelativeSource={RelativeSource TemplatedParent}}' FontFamily='Segoe MDL2 Assets' FontSize='15' Foreground='#CDDBEE' VerticalAlignment='Center'/>
+         </Grid>
+         <TextBlock x:Name='arrow' DockPanel.Dock='Right' Visibility='Hidden' Text='&#xE76C;' FontFamily='Segoe MDL2 Assets' FontSize='11' Foreground='#C3C3CA' VerticalAlignment='Center'/>
+         <TextBlock Text='{Binding Header,RelativeSource={RelativeSource TemplatedParent}}' TextTrimming='CharacterEllipsis' MaxWidth='220' Margin='0,0,10,0'/>
+        </DockPanel>
+       </Border>
+       <Popup x:Name='PART_Popup' Placement='Right' HorizontalOffset='4' VerticalOffset='-6' AllowsTransparency='True'
+              IsOpen='{Binding IsSubmenuOpen,RelativeSource={RelativeSource TemplatedParent}}'>
+        <Border Background='#303238' BorderBrush='#42FFFFFF' BorderThickness='1' CornerRadius='12' Padding='5'>
+         <ScrollViewer MaxHeight='408' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled' CanContentScroll='False'>
+          <ItemsPresenter KeyboardNavigation.DirectionalNavigation='Cycle'/>
+         </ScrollViewer>
+        </Border>
+       </Popup>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property='HasItems' Value='True'><Setter TargetName='folder' Property='Visibility' Value='Visible'/><Setter TargetName='arrow' Property='Visibility' Value='Visible'/></Trigger>
+       <Trigger Property='IsChecked' Value='True'>
+        <Setter TargetName='symbol' Property='Text' Value='&#xE73E;'/>
+        <Setter TargetName='symbol' Property='Foreground' Value='#75BFFF'/>
+       </Trigger>
+       <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='row' Property='Background' Value='#21FFFFFF'/></Trigger>
+       <Trigger Property='IsSubmenuOpen' Value='True'><Setter TargetName='row' Property='Background' Value='#21FFFFFF'/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
   <Style TargetType='ScrollBar'>
    <Setter Property='Width' Value='12'/>
    <Setter Property='Template'><Setter.Value><ControlTemplate TargetType='ScrollBar'>
@@ -246,15 +316,37 @@ partial class Bar {
         if(view==1)selected=GroupOf(app);
         Populate();
     }
-    ContextMenu GroupMenu(Entry app){
-        var menu=new ContextMenu();
-        var move=new MenuItem{Header="移至分组"};
+    Button FindPin(Entry app){
+        var identity=AppIdentity.FromTarget(app.path);
+        identity.path=app.exe;
+        return items.Find(b=>b.Tag!=null&&(String.Equals((string)b.Tag,app.path,StringComparison.OrdinalIgnoreCase)
+            ||marks[b].app.Matches(identity)));
+    }
+    ContextMenu GroupMenu(Entry app,Button pinnedButton=null){
+        var root=(Border)launcher.Content;
+        var menu=new ContextMenu{Style=(Style)root.FindResource("GroupPopup")};
+        var command=(Style)root.FindResource("GroupCommand");
+        var existing=pinnedButton??FindPin(app);
+        var pin=new MenuItem{Header=existing==null?"固定到 Dock":"取消固定",Style=command,
+            Tag=existing==null?"\uE718":"\uE77A"};
+        pin.Click+=(s,e)=>{
+            if(existing!=null){Unpin(existing);return;}
+            if(FindPin(app)!=null)return;
+            if(items.Count>=MaxDockItems){MessageBox.Show("Dock 已满，请先取消固定一个项目。");return;}
+            Pin(app.path,app);
+            Save();
+            ResizeDock();
+            RefreshMarks();
+        };
+        menu.Items.Add(pin);
+        if(app==null)return menu;
+        var move=new MenuItem{Header="移至分组",Style=command};
         foreach(var group in GroupNames()){
-            var item=new MenuItem{Header=group,IsChecked=GroupOf(app)==group};
+            var item=new MenuItem{Header=group,Style=command,IsChecked=GroupOf(app)==group};
             item.Click+=(s,e)=>MoveApp(app,group);move.Items.Add(item);
         }
         menu.Items.Add(move);
-        var create=new MenuItem{Header="新建分组…"};
+        var create=new MenuItem{Header="新建分组…",Tag="\uE710",Style=command};
         create.Click+=(s,e)=>{
             editing=true;
             try{
@@ -264,7 +356,7 @@ partial class Bar {
         };
         menu.Items.Add(create);
         if(overrides.ContainsKey(app.path)){
-            var reset=new MenuItem{Header="恢复自动分组"};reset.Click+=(s,e)=>MoveApp(app,null);menu.Items.Add(reset);
+            var reset=new MenuItem{Header="恢复自动分组",Tag="\uE777",Style=command};reset.Click+=(s,e)=>MoveApp(app,null);menu.Items.Add(reset);
         }
         return menu;
     }
@@ -279,7 +371,7 @@ partial class Bar {
         if(search.Text.Length==0)Populate();else search.Clear();
         search.Focus();
     }
-    void AddRow(string name,UIElement image,Action run,Entry app,bool compact){
+    void AddRow(string name,UIElement image,Action run,Entry app,bool compact,Button pinnedButton=null){
         if(firstMatch==null)firstMatch=run;
         var stack=new StackPanel{Orientation=Orientation.Vertical};
         int edge=compact?34:48;
@@ -289,9 +381,9 @@ partial class Bar {
             TextTrimming=TextTrimming.CharacterEllipsis,Margin=new Thickness(0,6,0,0),FontSize=12});
         var btn=new Button{Content=stack,ToolTip=name,Width=compact?96:114,Height=compact?92:101};
         btn.Click+=(s,e)=>run();
-        if(app!=null){
+        if(app!=null||pinnedButton!=null){
             btn.ContextMenu=new ContextMenu();
-            btn.PreviewMouseRightButtonDown+=(s,e)=>{btn.ContextMenu=GroupMenu(app);};
+            btn.PreviewMouseRightButtonDown+=(s,e)=>{btn.ContextMenu=GroupMenu(app,pinnedButton);};
         }
         grid.Children.Add(btn);
     }
@@ -328,7 +420,7 @@ partial class Bar {
             foreach(var t in items){
                 if(t==items[0])continue;
                 var brush=new VisualBrush((Visual)t.Content);
-                AddRow((string)t.ToolTip,new Border{Background=brush,Width=54,Height=54},()=>{launcher.Hide();t.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));},null,false);
+                AddRow((string)t.ToolTip,new Border{Background=brush,Width=54,Height=54},()=>{launcher.Hide();t.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));},null,false,t.Tag==null?null:t);
             }
             return;
         }
