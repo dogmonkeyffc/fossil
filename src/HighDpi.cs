@@ -54,7 +54,13 @@ partial class Bar {
     static UIElement VectorIcon(string target){
         string path;
         switch(target){
-            case "@start":path="M9,9H31V31H9Z M33,9H55V31H33Z M9,33H31V55H9Z M33,33H55V55H33Z";break;
+            case "@start":
+                // Broad outer corners, tighter corners around the central cross.
+                path="M19,8 H27 A3,3 0 0 1 30,11 V27 A3,3 0 0 1 27,30 H11 A3,3 0 0 1 8,27 V19 A11,11 0 0 1 19,8 Z "+
+                     "M37,8 H45 A11,11 0 0 1 56,19 V27 A3,3 0 0 1 53,30 H37 A3,3 0 0 1 34,27 V11 A3,3 0 0 1 37,8 Z "+
+                     "M11,34 H27 A3,3 0 0 1 30,37 V53 A3,3 0 0 1 27,56 H19 A11,11 0 0 1 8,45 V37 A3,3 0 0 1 11,34 Z "+
+                     "M37,34 H53 A3,3 0 0 1 56,37 V45 A11,11 0 0 1 45,56 H37 A3,3 0 0 1 34,53 V37 A3,3 0 0 1 37,34 Z";
+                break;
             case "explorer.exe":path="M9,20Q9,15 14,15H26L32,21H50Q55,21 55,26V27H9Z M9,30H55V45Q55,50 50,50H14Q9,50 9,45Z";break;
             case "https://www.bing.com/":path="M32,11A21,21 0 1 1 31.99,11Z M32,11C18,19 18,45 32,53C46,45 46,19 32,11 M12,26H52 M12,38H52";break;
             case "notepad.exe":path="M15,16Q15,12 19,12H45Q49,12 49,16V40L37,52H19Q15,52 15,48Z M37,52V40H49 M23,23H41 M23,31H36";break;
