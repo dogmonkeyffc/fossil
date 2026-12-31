@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Interop;
 using System.Threading;
@@ -109,13 +110,13 @@ partial class Bar {
                 apps.Sort((a,b)=>a.letter==b.letter?zh.Compare(a.name,b.name):String.CompareOrdinal(a.letter,b.letter));
             }catch{}
             IndexNames(apps);
-            Dispatcher.BeginInvoke(new Action(()=>{catalog=apps;if(launcher!=null&&launcher.IsVisible)Populate();}));
+            Dispatcher.BeginInvoke(new Action(()=>{catalog=apps;RefreshCatalogView();}));
             foreach(var app in apps){
                 var icon=IconFor(app.path);
                 var entry=app;
                 Dispatcher.BeginInvoke(new Action(()=>entry.image=icon));
             }
-            Dispatcher.BeginInvoke(new Action(()=>{if(launcher!=null&&launcher.IsVisible)Populate();}));
+            Dispatcher.BeginInvoke(new Action(()=>{RefreshCatalogView();}));
         });
         worker.IsBackground=true;worker.SetApartmentState(ApartmentState.STA);worker.Start();
     }
@@ -124,7 +125,7 @@ partial class Bar {
             ShowInTaskbar=false,Topmost=true,ResizeMode=ResizeMode.NoResize,Title="Dock 启动菜单",Owner=this};
         ExcludeFromSwitcher(launcher);
         var root=(Border)System.Windows.Markup.XamlReader.Parse(@"
-<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' CornerRadius='18' Background='#EBDCD9F2' BorderBrush='#42FFFFFF' BorderThickness='1' Padding='18,6,18,12' Margin='0' TextElement.Foreground='#F5F5F7' TextElement.FontFamily='Microsoft YaHei UI'>
+<Border xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' Padding='18,6,18,12' Margin='0' TextElement.Foreground='#F5F5F7' TextElement.FontFamily='Microsoft YaHei UI'>
 
  <Border.Resources>
   <Style TargetType='ScrollBar'>
@@ -160,7 +161,7 @@ partial class Bar {
  </DockPanel>
 </Border>");
         launcher.Content=root;
-        root.Background=Grad("F332353A","F52B2B2F");
+        StylePanel(root);
         launcher.IsVisibleChanged+=(s,e)=>{if(items.Count>0)ToolTipService.SetIsEnabled(items[0],!launcher.IsVisible);};
         search=(TextBox)root.FindName("query");grid=(WrapPanel)root.FindName("tiles");
         LoadGroups();
@@ -172,7 +173,7 @@ partial class Bar {
 
         launcher.Deactivated+=(s,e)=>{if(!editing)launcher.Hide();};
         launcher.PreviewKeyDown+=(s,e)=>{
-            if(e.Key==Key.Escape)launcher.Hide();
+            if(e.Key==Key.Escape){e.Handled=true;menuMotion.Play(launcher,false);}
             if(e.Key==Key.Enter&&search.IsKeyboardFocused&&firstMatch!=null){e.Handled=true;firstMatch();}
         };
     }
@@ -274,7 +275,9 @@ partial class Bar {
     StackPanel nav;
     Button[] tabs;
     void SelectView(int index){
-        view=index;search.Clear();Populate();search.Focus();
+        view=index;
+        if(search.Text.Length==0)Populate();else search.Clear();
+        search.Focus();
     }
     void AddRow(string name,UIElement image,Action run,Entry app,bool compact){
         if(firstMatch==null)firstMatch=run;
@@ -297,8 +300,16 @@ partial class Bar {
 
         AddRow(app.name,art,()=>Launch(app.path),app,compact);
     }
+    bool defaultPageReady;
+    Rect pageArea;
+    void RefreshCatalogView(){
+        defaultPageReady=false;
+        if(launcher!=null&&launcher.IsVisible)Populate();
+    }
     void Populate(){
         var area=SystemParameters.WorkArea;
+        pageArea=area;
+        defaultPageReady=view==0&&search.Text.Length==0;
         string q=search.Text.Trim();
         bool grouped=view==1&&q=="",pinned=view==2&&q=="";
         launcher.Width=Math.Min(812,area.Width);
@@ -360,32 +371,49 @@ partial class Bar {
         if(catalog.Count==0||grid.Children.Count==0){var empty=Caption(catalog.Count==0?"正在读取应用…":"没有匹配的应用",14);empty.Foreground=Brushes.White;grid.Children.Add(empty);}
     }
 
+    readonly PanelMotion menuMotion=new PanelMotion(12);
+    static void StylePanel(Border panel){
+        panel.Background=Grad("F332353A","F52B2B2F");
+        panel.CornerRadius=new CornerRadius(18);
+        panel.BorderThickness=new Thickness(1);
+        panel.BorderBrush=Ink("42FFFFFF");
+    }
+    sealed class PanelMotion {
+        readonly double travel;
+        readonly TranslateTransform offset=new TranslateTransform();
+        public bool Closing {get;private set;}
+        public PanelMotion(double travel){this.travel=travel;}
+        public void Play(Window window,bool opening){
+            var panel=(Border)window.Content;
+            panel.RenderTransform=offset;
+            bool fresh=opening&&!window.IsVisible;
+            double opacity=fresh?0:panel.Opacity;
+            double start=fresh?travel:offset.Y;
+            Closing=!opening;
+            if(!SystemParameters.ClientAreaAnimation){
+                if(!opening)window.Hide();
+                panel.BeginAnimation(UIElement.OpacityProperty,null);
+                offset.BeginAnimation(TranslateTransform.YProperty,null);
+                return;
+            }
+            var duration=new Duration(TimeSpan.FromMilliseconds(opening?145:90));
+            var ease=new CubicEase{EasingMode=opening?EasingMode.EaseOut:EasingMode.EaseIn};
+            var fade=new DoubleAnimation(opacity,opening?1:0,duration){EasingFunction=ease};
+            if(!opening)fade.Completed+=(s,e)=>{
+                if(Closing&&window.Content==panel&&window.IsVisible)window.Hide();
+            };
+            panel.BeginAnimation(UIElement.OpacityProperty,fade);
+            offset.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(start,opening?0:travel,duration){EasingFunction=ease});
+        }
+    }
     void ToggleLauncher(){
         if(closed)return;
         if(launcher==null)CreateMenu();
-        if(launcher.IsVisible){launcher.Hide();return;}
-        var area=SystemParameters.WorkArea;
-        launcher.Width=Math.Min(812,area.Width);
-
-        launcher.Left=area.Left+(area.Width-launcher.Width)/2;
-        SelectView(0);
+        if(launcher.IsVisible&&!menuMotion.Closing){menuMotion.Play(launcher,false);return;}
+        if(!defaultPageReady||pageArea!=SystemParameters.WorkArea)SelectView(0);
+        else scroll.ScrollToTop();
+        menuMotion.Play(launcher,true);
         launcher.Show();launcher.Activate();search.Focus();
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
