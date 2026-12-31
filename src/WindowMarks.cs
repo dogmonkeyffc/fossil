@@ -33,6 +33,31 @@ partial class Bar {
         Canvas.SetBottom(mark.dot,2);
         c.Children.Add(mark.dot);
     }
+    static bool IsFrontTask(AppWindow window,IntPtr active){
+        return active!=IntPtr.Zero&&!IsIconic(window.handle)&&
+            (window.handle==active||GetLastActivePopup(window.handle)==active);
+    }
+    // Keep the last external focus while the Dock receives a click.
+    delegate void ForegroundEvent(IntPtr hook,uint kind,IntPtr window,int obj,int child,uint thread,uint time);
+    [DllImport("user32.dll")]static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr module,ForegroundEvent callback,uint process,uint thread,uint flags);
+    [DllImport("user32.dll")]static extern bool UnhookWinEvent(IntPtr hook);
+    ForegroundEvent foregroundEvent;
+    IntPtr taskForeground;
+    IntPtr TaskForeground(){
+        var current=GetForegroundWindow();
+        if(current!=IntPtr.Zero&&(source==null||current!=source.Handle))taskForeground=current;
+        return taskForeground;
+    }
+    void ToggleTask(AppWindow window,bool wasFocused){
+        if(!window.Current())return;
+        const int style=-16,minimizeBox=0x20000,minimize=6;
+        if(wasFocused&&!IsIconic(window.handle)&&(GetWindowLong(window.handle,style)&minimizeBox)!=0){
+            taskForeground=IntPtr.Zero;
+            ShowWindowAsync(window.handle,minimize);
+            return;
+        }
+        FocusTask(window);
+    }
     static void FocusTask(AppWindow window){
         if(!window.Current())return;
         if(IsIconic(window.handle))ShowWindowAsync(window.handle,9);
@@ -44,7 +69,11 @@ partial class Bar {
         var mark=marks[button];
         if(mark.app.path!=null||mark.app.id!=null){
             if(mark.windows.Count==0||mark.windows.Exists(w=>!w.Current()))RefreshMarks();
-            if(mark.windows.Count==1){FocusTask(mark.windows[0]);return;}
+            if(mark.windows.Count==1){
+                var window=mark.windows[0];
+                ToggleTask(window,IsFrontTask(window,TaskForeground()));
+                return;
+            }
             if(mark.windows.Count>1){
                 var menu=new ContextMenu{PlacementTarget=button,Placement=System.Windows.Controls.Primitives.PlacementMode.Top};
                 foreach(var window in mark.windows){
@@ -66,10 +95,10 @@ partial class Bar {
     }
     void RefreshMarks(){
         var windows=ReadWindows();
-        var active=GetForegroundWindow();
+        var active=TaskForeground();
         foreach(var m in marks.Values){
             m.windows=windows.FindAll(w=>m.app.Matches(w.app));
-            bool focused=m.windows.Exists(w=>w.handle==active||GetLastActivePopup(w.handle)==active);
+            bool focused=m.windows.Exists(w=>IsFrontTask(w,active));
             m.dot.Visibility=m.windows.Count>0?Visibility.Visible:Visibility.Hidden;
             double width=focused?14:3;
             if(m.dot.Width!=width||m.dot.Background==null){
@@ -84,6 +113,12 @@ partial class Bar {
     void StartMarks(){
         RefreshMarks();
         var hwnd=source.Handle;
+        const uint EVENT_SYSTEM_FOREGROUND=3;
+        foregroundEvent=(hook,kind,window,obj,child,thread,time)=>{
+            if(window!=hwnd&&window==GetForegroundWindow())taskForeground=window;
+        };
+        var focusHook=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,
+            IntPtr.Zero,foregroundEvent,0,0,0);
         var message=RegisterWindowMessage("SHELLHOOK");
         bool hooked=message!=0&&RegisterShellHookWindow(hwnd);
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(hooked?5:1)};
@@ -102,7 +137,9 @@ partial class Bar {
         };
         Closing+=(s,e)=>{
             timer.Stop();
-            if(hooked){source.RemoveHook(listener);DeregisterShellHookWindow(hwnd);}
+            if(focusHook!=IntPtr.Zero)UnhookWinEvent(focusHook);
+            if(hooked)source.RemoveHook(listener);
+            if(hooked)DeregisterShellHookWindow(hwnd);
         };
         timer.Start();
     }
