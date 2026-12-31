@@ -214,11 +214,14 @@ partial class Bar {
  <DockPanel>
   <Grid DockPanel.Dock='Top' Height='40' Margin='6,12,6,14'>
    <Border HorizontalAlignment='Right' Background='#52000000' CornerRadius='14' Padding='5'>
+    <Grid>
+     <Border Name='tabMarker' HorizontalAlignment='Left' Width='92' CornerRadius='9' Background='#36FFFFFF' IsHitTestVisible='False'/>
     <StackPanel Orientation='Horizontal'>
-     <Button Name='az' Content='A–Z' Width='92'/>
-     <Button Name='groupsTab' Content='自定义分组' Width='92' Margin='5,0'/>
-     <Button Name='pinned' Content='已固定' Width='92'/>
+     <Button Name='folderTab' Content='文件夹快捷入口' FontSize='11' Width='92'/>
+     <Button Name='az' Content='A–Z' Width='92' Margin='5,0'/>
+     <Button Name='groupsTab' Content='自定义分组' Width='92'/>
     </StackPanel>
+    </Grid>
    </Border>
    <Border HorizontalAlignment='Left' Background='#19FFFFFF' CornerRadius='14' Height='40' Width='248'>
     <DockPanel Margin='10,0'><TextBlock Text='&#xE721;' FontFamily='Segoe MDL2 Assets' FontSize='13' VerticalAlignment='Center' Margin='0,0,7,0'/>
@@ -226,20 +229,22 @@ partial class Bar {
     </DockPanel>
    </Border>
   </Grid>
-  <ScrollViewer Name='rail' DockPanel.Dock='Right' VerticalScrollBarVisibility='Hidden' HorizontalScrollBarVisibility='Disabled'><StackPanel Name='nav'/></ScrollViewer>
-  <ScrollViewer Name='scroll' VerticalScrollBarVisibility='Auto' HorizontalScrollBarVisibility='Disabled'><WrapPanel Name='tiles'/></ScrollViewer>
+  <Grid Name='pages' ClipToBounds='True'/>
  </DockPanel>
 </Border>");
         launcher.Content=root;
+        launcher.SourceInitialized+=(s,e)=>AttachTouchpad();
+        launcher.IsVisibleChanged+=(s,e)=>{if(!launcher.IsVisible)CancelPan();};
         StylePanel(root);
         launcher.IsVisibleChanged+=(s,e)=>{if(items.Count>0)ToolTipService.SetIsEnabled(items[0],!launcher.IsVisible);};
-        search=(TextBox)root.FindName("query");grid=(WrapPanel)root.FindName("tiles");
+        search=(TextBox)root.FindName("query");
         LoadGroups();
-        nav=(StackPanel)root.FindName("nav");
-        tabs=new[]{(Button)root.FindName("az"),(Button)root.FindName("groupsTab"),(Button)root.FindName("pinned")};
+        pages=(Grid)root.FindName("pages");
+        AddPage();
+        ((Border)root.FindName("tabMarker")).RenderTransform=tabOffset;
+        tabs=new[]{(Button)root.FindName("folderTab"),(Button)root.FindName("az"),(Button)root.FindName("groupsTab")};
         for(int i=0;i<tabs.Length;i++){int index=i;tabs[i].Click+=(s,e)=>SelectView(index);}
-        scroll=(ScrollViewer)root.FindName("scroll");
-        search.TextChanged+=(s,e)=>{((TextBlock)root.FindName("hint")).Visibility=search.Text==""?Visibility.Visible:Visibility.Hidden;Populate();};
+        search.TextChanged+=(s,e)=>{CancelPan();((TextBlock)root.FindName("hint")).Visibility=search.Text==""?Visibility.Visible:Visibility.Hidden;Populate();};
 
         launcher.Deactivated+=(s,e)=>{if(!editing)launcher.Hide();};
         launcher.PreviewKeyDown+=(s,e)=>{
@@ -313,7 +318,7 @@ partial class Bar {
         var lines=new List<string>();
         foreach(var pair in overrides)lines.Add(pair.Key+"\t"+pair.Value);
         try{File.WriteAllLines(groupFile,lines);}catch(Exception e){MessageBox.Show(e.Message,"无法保存分组");}
-        if(view==1)selected=GroupOf(app);
+        if(view==2)selected=GroupOf(app);
         Populate();
     }
     Button FindPin(Entry app){
@@ -366,7 +371,28 @@ partial class Bar {
     string selected=groups[0];
     StackPanel nav;
     Button[] tabs;
+    Grid pages;
+    DockPanel currentPage;
+    void AddPage(){
+        currentPage=new DockPanel();
+        nav=new StackPanel();
+        var rail=new ScrollViewer{Content=nav,VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        DockPanel.SetDock(rail,Dock.Right);
+        currentPage.Children.Add(rail);
+        grid=new WrapPanel();
+        scroll=new ScrollViewer{Content=grid,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        currentPage.Children.Add(scroll);
+        pages.Children.Add(currentPage);
+    }
     void SelectView(int index){
+        CancelPan();
+        if(index!=view&&launcher.IsVisible&&!menuMotion.Closing&&pages.ActualWidth>0&&SystemParameters.ClientAreaAnimation){
+            var previous=currentPage;
+            AddPage();
+            Settle(previous,Math.Sign(index-view),0,true,index);
+        }else PositionMarker(TabLeft(index));
         view=index;
         if(search.Text.Length==0)Populate();else search.Clear();
         search.Focus();
@@ -392,38 +418,52 @@ partial class Bar {
 
         AddRow(app.name,art,()=>Launch(app.path),app,compact);
     }
+    static readonly string[] folderShortcuts={
+        @"C:\Users\guangtuan.zhuang\Documents\需求\sine"
+    };
+    void ShowFolderShortcuts(){
+        foreach(string path in folderShortcuts){
+            var icon=IconFor(path,64);
+            UIElement art=icon==null?(UIElement)Glyph("\uE8B7",48):new Image{Source=icon};
+            AddRow(System.IO.Path.GetFileName(path),art,()=>Launch(path),null,false);
+            ((Button)grid.Children[grid.Children.Count-1]).ToolTip=path;
+        }
+    }
     bool defaultPageReady;
     Rect pageArea;
     void RefreshCatalogView(){
         defaultPageReady=false;
         if(launcher!=null&&launcher.IsVisible)Populate();
     }
+    readonly TranslateTransform tabOffset=new TranslateTransform();
+    double TabLeft(int index){
+        return tabs[index].TranslatePoint(new Point(),(UIElement)tabs[0].Parent).X;
+    }
+    void PositionMarker(double x){
+        tabOffset.BeginAnimation(TranslateTransform.XProperty,null);
+        tabOffset.X=x;
+    }
+    void HighlightView(){
+        for(int i=0;i<tabs.Length;i++){
+            tabs[i].FontWeight=i==view?FontWeights.SemiBold:FontWeights.Normal;
+        }
+    }
     void Populate(){
         var area=SystemParameters.WorkArea;
         pageArea=area;
         defaultPageReady=view==0&&search.Text.Length==0;
         string q=search.Text.Trim();
-        bool grouped=view==1&&q=="",pinned=view==2&&q=="";
+        bool grouped=view==2&&q=="",folders=view==0&&q=="";
         launcher.Width=Math.Min(812,area.Width);
         launcher.Left=area.Left+(area.Width-launcher.Width)/2;
         launcher.Height=Math.Min(762,area.Height);
         launcher.Top=area.Bottom-launcher.Height;
-        for(int i=0;i<tabs.Length;i++){
-            tabs[i].Background=i==view?Ink("36FFFFFF"):Brushes.Transparent;
-            tabs[i].FontWeight=i==view?FontWeights.SemiBold:FontWeights.Normal;
-        }
+        HighlightView();
         grid.Children.Clear();nav.Children.Clear();scroll.ScrollToTop();firstMatch=null;
-        nav.Width=grouped?162:q!=""||pinned?0:32;
+        nav.Width=grouped?162:q!=""||folders?0:32;
         ((ScrollViewer)nav.Parent).Width=nav.Width;
         DockPanel.SetDock((UIElement)nav.Parent,grouped?Dock.Left:Dock.Right);
-        if(pinned){
-            foreach(var t in items){
-                if(t==items[0])continue;
-                var brush=new VisualBrush((Visual)t.Content);
-                AddRow((string)t.ToolTip,new Border{Background=brush,Width=54,Height=54},()=>{launcher.Hide();t.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));},null,false,t.Tag==null?null:t);
-            }
-            return;
-        }
+        if(folders){ShowFolderShortcuts();return;}
         if(grouped){
             var choices=GroupNames().FindAll(g=>catalog.Exists(a=>GroupOf(a)==g));
             if(choices.Count>0&&!choices.Contains(selected))selected=choices[0];
