@@ -7,7 +7,8 @@ using System.Windows.Threading;
 using System.Threading;
 
 partial class Bar {
-    readonly TextBlock[] readings=new TextBlock[6];
+    static readonly string[] metricNames={"CPU","内存","硬盘温度","硬盘占用"};
+    readonly TextBlock[] readings=new TextBlock[metricNames.Length];
     readonly StackPanel metrics=new StackPanel{Orientation=Orientation.Horizontal};
     readonly StackPanel controls=new StackPanel{Orientation=Orientation.Horizontal};
 
@@ -35,14 +36,13 @@ partial class Bar {
         timeText.Text=DateTime.Now.ToString("MM/dd ddd  HH:mm");
     }
     void AddStatus(bool test){
-        string[] names={"CPU","内存","硬盘温度","硬盘占用","主板","GPU"};
-        for(int j=0;j<6;j++){
+        for(int j=0;j<metricNames.Length;j++){
             var row=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(6,0,6,0)};
-            row.Children.Add(new TextBlock{Text=names[j],Foreground=Ink("D1DFEE"),FontSize=12,VerticalAlignment=VerticalAlignment.Center});
+            row.Children.Add(new TextBlock{Text=metricNames[j],Foreground=Ink("D1DFEE"),FontSize=12,VerticalAlignment=VerticalAlignment.Center});
             readings[j]=new TextBlock{Text="—",Foreground=Brushes.White,FontSize=12.5,FontWeight=FontWeights.SemiBold,Width=43,TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center};
             row.Children.Add(readings[j]);metrics.Children.Add(row);
         }
-        metrics.ToolTip="CPU 和内存占用率 · 硬盘温度和活动时间 · 主板和 GPU 温度\n— 表示当前传感器没有提供读数";
+        metrics.ToolTip="CPU 和内存占用率 · 硬盘温度和活动时间\n— 表示当前传感器没有提供读数";
 
         rightBox.Child=controls;
         rightBox.HorizontalAlignment=HorizontalAlignment.Right;
@@ -89,7 +89,7 @@ partial class Bar {
         thread.IsBackground=true;thread.Start();
     }
     void ShowSample(string[] values){
-        for(int i=0;i<6;i++)readings[i].Text=values[i];
+        for(int i=0;i<readings.Length;i++)readings[i].Text=values[i];
     }
 }
 
