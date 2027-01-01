@@ -217,7 +217,7 @@ partial class Bar {
     <Grid>
      <Border Name='tabMarker' HorizontalAlignment='Left' Width='92' CornerRadius='9' Background='#36FFFFFF' IsHitTestVisible='False'/>
     <StackPanel Orientation='Horizontal'>
-     <Button Name='folderTab' Content='文件夹快捷入口' FontSize='11' Width='92'/>
+     <Button Name='folderTab' Content='已固定' FontSize='11' Width='92'/>
      <Button Name='az' Content='A–Z' Width='92' Margin='5,0'/>
      <Button Name='groupsTab' Content='自定义分组' Width='92'/>
     </StackPanel>
@@ -239,6 +239,7 @@ partial class Bar {
         launcher.IsVisibleChanged+=(s,e)=>{if(items.Count>0)ToolTipService.SetIsEnabled(items[0],!launcher.IsVisible);};
         search=(TextBox)root.FindName("query");
         LoadGroups();
+        LoadHomePins();
         pages=(Grid)root.FindName("pages");
         AddPage();
         ((Border)root.FindName("tabMarker")).RenderTransform=tabOffset;
@@ -418,17 +419,6 @@ partial class Bar {
 
         AddRow(app.name,art,()=>Launch(app.path),app,compact);
     }
-    static readonly string[] folderShortcuts={
-        @"C:\Users\guangtuan.zhuang\Documents\需求\sine"
-    };
-    void ShowFolderShortcuts(){
-        foreach(string path in folderShortcuts){
-            var icon=IconFor(path,64);
-            UIElement art=icon==null?(UIElement)Glyph("\uE8B7",48):new Image{Source=icon};
-            AddRow(System.IO.Path.GetFileName(path),art,()=>Launch(path),null,false);
-            ((Button)grid.Children[grid.Children.Count-1]).ToolTip=path;
-        }
-    }
     bool defaultPageReady;
     Rect pageArea;
     void RefreshCatalogView(){
@@ -463,7 +453,7 @@ partial class Bar {
         nav.Width=grouped?162:q!=""||folders?0:32;
         ((ScrollViewer)nav.Parent).Width=nav.Width;
         DockPanel.SetDock((UIElement)nav.Parent,grouped?Dock.Left:Dock.Right);
-        if(folders){ShowFolderShortcuts();return;}
+        if(folders){ShowHomePins();return;}
         if(grouped){
             var choices=GroupNames().FindAll(g=>catalog.Exists(a=>GroupOf(a)==g));
             if(choices.Count>0&&!choices.Contains(selected))selected=choices[0];
@@ -540,7 +530,7 @@ partial class Bar {
         }
     }
     void ToggleLauncher(){
-        if(closed)return;
+        if(closed||editing)return;
         if(launcher==null)CreateMenu();
         if(launcher.IsVisible&&!menuMotion.Closing){menuMotion.Play(launcher,false);return;}
         if(!defaultPageReady||pageArea!=SystemParameters.WorkArea)SelectView(0);

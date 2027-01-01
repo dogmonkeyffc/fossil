@@ -29,17 +29,12 @@ partial class Bar {
             heldWin=0;
         }
     }
-    void AddWinSetting(ContextMenu menu){
-        var option=new MenuItem{Header="接管 Win 开始菜单和 Win+A 控制中心"};
-        menu.Opened+=(s,e)=>option.IsChecked=hook!=IntPtr.Zero;
-        option.Click+=(s,e)=>{
-            ConfigureWin(hook==IntPtr.Zero);
-            try{
-                if(hook==IntPtr.Zero)File.WriteAllText(disabledFile,"off");
-                else File.Delete(disabledFile);
-            }catch(Exception ex){MessageBox.Show(ex.Message);}
-        };
-        menu.Items.Add(option);
+    void SetWinEnabled(bool enabled){
+        ConfigureWin(enabled);
+        try{
+            if(hook==IntPtr.Zero)File.WriteAllText(disabledFile,"off");
+            else File.Delete(disabledFile);
+        }catch(Exception ex){MessageBox.Show(ex.Message);}
     }
     [StructLayout(LayoutKind.Sequential)]
     struct KeyInput {

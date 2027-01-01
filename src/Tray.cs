@@ -173,16 +173,16 @@ partial class Bar {
         b.MouseLeave+=(s,e)=>b.Background=Ink("1FFFFFFF");
         return b;
     }
-    void FillTray(StackPanel host,List<TrayEntry> apps,bool edit=false){
+    void FillTray(StackPanel host,List<TrayEntry> apps,bool edit=false,bool embedded=false){
         DrawInline(apps);
         var shown=edit?apps:apps.FindAll(a=>hiddenTray.Contains(a.id));
         if(!edit&&shown.Count==0){flyout.Hide();return;}
-        host.Width=edit?420:Math.Max(220,20+80*Math.Min(5,shown.Count));
+        host.Width=embedded?500:edit?420:Math.Max(220,20+80*Math.Min(5,shown.Count));
         host.Children.Clear();
         var header=new DockPanel{Margin=new Thickness(9,4,8,13)};
         var toggle=TrayAction(edit?"完成":"编辑",()=>FillTray(host,apps,!edit));
-        DockPanel.SetDock(toggle,Dock.Right);header.Children.Add(toggle);
-        var title=Caption(edit?"在 Dock 中显示":"收起的图标",16);
+        DockPanel.SetDock(toggle,Dock.Right);if(!embedded)header.Children.Add(toggle);
+        var title=Caption(embedded?"选择要在顶栏显示的图标":edit?"在 Dock 中显示":"收起的图标",16);
         title.FontWeight=FontWeights.SemiBold;title.Foreground=Brushes.White;
         header.Children.Add(title);host.Children.Add(header);
         if(apps.Count==0){var empty=Caption("暂无托盘图标",13);empty.Foreground=Brushes.White;host.Children.Add(empty);return;}
@@ -229,21 +229,21 @@ partial class Bar {
             button.MouseRightButtonUp+=(s,e)=>{e.Handled=true;if(!edit)RunTray(app,true);};
             tiles.Children.Add(button);
         }
-        host.Children.Add(new ScrollViewer{Content=tiles,MaxHeight=Math.Min(380,SystemParameters.WorkArea.Height*.65),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        host.Children.Add(new ScrollViewer{Content=tiles,MaxHeight=embedded?300:Math.Min(380,SystemParameters.WorkArea.Height*.65),VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         if(edit){
             var footer=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new Thickness(0,12,8,3)};
-            footer.Children.Add(TrayAction("全部收起",()=>{foreach(var a in apps)hiddenTray.Add(a.id);SaveTray(apps);FillTray(host,apps,true);}));
-            var all=TrayAction("全部显示",()=>{hiddenTray.Clear();SaveTray(apps);FillTray(host,apps,true);});
+            footer.Children.Add(TrayAction("全部收起",()=>{foreach(var a in apps)hiddenTray.Add(a.id);SaveTray(apps);FillTray(host,apps,true,embedded);}));
+            var all=TrayAction("全部显示",()=>{hiddenTray.Clear();SaveTray(apps);FillTray(host,apps,true,embedded);});
             all.Margin=new Thickness(8,0,0,0);footer.Children.Add(all);host.Children.Add(footer);
         }
     }
 
-    void TrayPanel(StackPanel host,bool manage){
+    void TrayPanel(StackPanel host,bool manage,bool embedded=false){
         var loading=Caption("正在读取托盘…",14);loading.Foreground=Brushes.White;host.Children.Add(loading);
         ThreadPool.QueueUserWorkItem(delegate{
             var list=new List<TrayEntry>();
             try{list=ReadTray();}catch{}
-            Dispatcher.BeginInvoke(new Action(()=>{if(!closed&&host==panelBody)FillTray(host,list,manage);}));
+            Dispatcher.BeginInvoke(new Action(()=>{if(!closed&&(embedded?host.IsLoaded:host==panelBody))FillTray(host,list,manage,embedded);}));
         });
     }
 }

@@ -25,7 +25,9 @@ partial class Bar:Window{
  try{native=ShellArt(target,pin);}catch(Exception){/* Keep the vector fallback. */}
 
  var layers=new Grid{Width=64,Height=64};
- if(target=="@start"){
+ if(target=="@settings"){
+     layers.Children.Add(VectorIcon("ms-settings:"));
+ }else if(target=="@start"){
      var window=(System.Windows.Shapes.Path)art;
      window.Fill=new LinearGradientBrush(Col("66D8FF"),Col("1675F9"),new Point(0,0),new Point(.8,1));
      layers.Children.Add(window);
@@ -41,13 +43,14 @@ partial class Bar:Window{
  var btn=new Button{Content=new Viewbox{Child=layers},Tag=pin?target:null,Cursor=Cursors.Hand,ToolTip=name,Template=new ControlTemplate(typeof(Button)){VisualTree=new FrameworkElementFactory(typeof(ContentPresenter))}};
  ToolTipService.SetInitialShowDelay(btn,180);ToolTipService.SetPlacement(btn,System.Windows.Controls.Primitives.PlacementMode.Top);
 
- btn.Click+=(s,e)=>OpenItem(btn,target,name);
- var menu=new ContextMenu();AddSizes(menu);
+ btn.Click+=(s,e)=>{if(target=="@settings")ShowSettings();else OpenItem(btn,target,name);};
  if(pin){
- var remove=new MenuItem{Header="取消固定 "+name};remove.Click+=(s,e)=>Unpin(btn);menu.Items.Add(remove);
+     btn.PreviewMouseRightButtonDown+=(s,e)=>{
+         if(launcher==null)CreateMenu();
+         btn.ContextMenu=GroupMenu(null,btn);
+     };
  }
- var quit=new MenuItem{Header="退出 Dock"};quit.Click+=(s,e)=>Close();menu.Items.Add(quit);btn.ContextMenu=menu;
- items.Insert(pin?items.Count-2:items.Count,btn);c.Children.Add(btn);AddMark(btn,target);return btn;
+ items.Insert(pin?items.Count-TailCount:items.Count,btn);c.Children.Add(btn);AddMark(btn,target);return btn;
  }
  const string terminalApp=prefix+"Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
  const string chatApp=prefix+"OpenAI.Codex_2p2nqsd0c76g0!App";
@@ -59,7 +62,8 @@ partial class Bar:Window{
      {chatApp,"ChatGPT"},
      {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),@"Programs\Microsoft VS Code\Code.exe"),"VS Code"}
  };
- const int MaxDockItems=22;
+ const int TailCount=3;
+ const int MaxDockItems=23;
  void Unpin(Button button){
      if(!marks.ContainsKey(button)||button.Tag==null)return;
      c.Children.Remove(marks[button].dot);
@@ -99,21 +103,6 @@ partial class Bar:Window{
      ResizeDock();
      try{File.WriteAllText(sizeFile,percent.ToString());}
      catch(Exception ex){MessageBox.Show(ex.Message,"无法保存 Dock 大小");}
- }
- void AddSizes(ContextMenu menu){
-     var manage=new MenuItem{Header="管理托盘图标"};
-     manage.Click+=(s,e)=>Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle,new Action(()=>TogglePanel(true,true)));
-     menu.Items.Add(manage);
-     AddWinSetting(menu);
-     var sizes=new MenuItem{Header="Dock 大小",InputGestureText="Ctrl + 滚轮"};
-     for(int i=60;i<=150;i+=10){
-         int value=i;
-         var option=new MenuItem{Header=value+"%"+(value==DefaultPercent?"（默认）":"")};
-         option.Click+=(s,e)=>ChangeSize(value);
-         sizes.Items.Add(option);
-         menu.Opened+=(s,e)=>option.IsChecked=percent==value;
-     }
-     menu.Items.Add(sizes);
  }
  bool animating;
  double[] sizes;
@@ -171,7 +160,7 @@ partial class Bar:Window{
      bool moving=false;
      double blend=instant?1:1-Math.Exp(-dt/(mouse<0?.052:.028));
      for(int i=0;i<items.Count;i++){
-         double dx=(mouse-Width/2)/u+(items.Count-1)*.5-i-(i>=items.Count-2?.15:-.15);
+         double dx=(mouse-Width/2)/u+(items.Count-1)*.5-i-(i>=items.Count-TailCount?.15:-.15);
          double goal=u*(.8+.23*Math.Exp(-dx*dx*.85));
          sizes[i]+=(goal-sizes[i])*blend;
          if(Math.Abs(goal-sizes[i])>.04)moving=true;
@@ -186,7 +175,7 @@ partial class Bar:Window{
      
      x+=.15*u;
      for(int i=0;i<items.Count;i++){
-         if(i==items.Count-2){
+         if(i==items.Count-TailCount){
              ((TranslateTransform)line.RenderTransform).X=Math.Round((x+.15*u)*pixel)/pixel;
              x+=.3*u;
          }
@@ -213,8 +202,6 @@ partial class Bar:Window{
      int saved;
      if(File.Exists(sizeFile)&&int.TryParse(File.ReadAllText(sizeFile),out saved)&&saved>=60&&saved<=150&&saved%10==0)percent=saved;
  }catch(IOException){}catch(UnauthorizedAccessException){}
- tray.ContextMenu=new ContextMenu();AddSizes(tray.ContextMenu);
- var exit=new MenuItem{Header="退出 Dock"};exit.Click+=(s,e)=>Close();tray.ContextMenu.Items.Add(exit);
  PreviewMouseWheel+=(s,e)=>{
      if(Keyboard.Modifiers!=ModifierKeys.Control)return;
      ChangeSize(percent+Math.Sign(e.Delta)*10);e.Handled=true;
@@ -228,6 +215,7 @@ partial class Bar:Window{
  Add("开始","@start","\uECA5","62B9FF","0955DB");
  Add("下载","shell:Downloads","\uE896","82DBFF","2875F0");
  Add("回收站","shell:RecycleBinFolder","\uE74D","B7C7D8","72889E");
+ Add("Dock 设置","@settings","\uE713","626D7F","354051");
  if(File.Exists(file))foreach(string path in File.ReadAllLines(file))Pin(path);
  else foreach(string path in regularApps.Keys)Pin(path);
  Fit();AllowDrop=true;
