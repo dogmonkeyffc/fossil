@@ -51,6 +51,7 @@ pub struct Data {
     pub requested: HashSet<String>,
     pub request: Sender<String>,
     pub tasks: Vec<Task>,
+    pub extra: Vec<String>,
     pub front: usize,
     pub tray: Vec<crate::shell::Tray>,
     pub values: monitor::Values,
@@ -61,6 +62,9 @@ pub struct Data {
     pub online: bool,
 }
 impl Data {
+    pub fn sync_running(&mut self) {
+        crate::shell::sync_running(&mut self.extra, &self.cfg.pins, &self.apps, &self.tasks);
+    }
     pub fn name(&self, p: &str) -> String {
         self.apps
             .iter()
@@ -223,7 +227,9 @@ impl View {
     }
     fn bar(&mut self, d: &mut Data) {
         let (w, h) = self.dims();
-        let items = d.cfg.items();
+        let mut items = d.cfg.items();
+        let at = items.len() - 3;
+        items.splice(at..at, d.extra.iter().cloned());
         let n = items.len();
         let unit = unit(w, n, d.cfg.percent);
         let bar_h = unit * 1.1;

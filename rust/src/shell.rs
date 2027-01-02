@@ -394,3 +394,61 @@ pub fn tray_worker() -> (Sender<(String, bool)>, Receiver<Vec<Tray>>) {
     });
     (tx, input)
 }
+
+// Keep temporary entries in launch order, independent of EnumWindows Z order.
+pub fn sync_running(extra: &mut Vec<String>, pins: &[String], apps: &[App], tasks: &[Task]) {
+    let pinned: std::collections::HashSet<_> = pins
+        .iter()
+        .flat_map(|p| matches(p, apps, tasks))
+        .map(|t| t.h)
+        .collect();
+    let mut current = Vec::new();
+    for t in tasks.iter().rev() {
+        if pinned.contains(&t.h) || t.title.trim().is_empty() {
+            continue;
+        }
+        let path = format!(r"shell:AppsFolder\{}", t.appid);
+        let key = if !t.appid.is_empty() && apps.iter().any(|a| a.path.eq_ignore_ascii_case(&path))
+        {
+            path
+        } else {
+            t.exe.clone()
+        };
+        unique(&mut current, key);
+    }
+    extra.retain(|p| current.contains(p));
+    for p in current {
+        unique(extra, p)
+    }
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::*;
+    fn task(h: usize, name: &str) -> Task {
+        Task {
+            h,
+            exe: format!(r"c:\tools\{name}.exe"),
+            title: name.into(),
+            appid: String::new(),
+        }
+    }
+    #[test]
+    fn temporary_items_follow_window_lifetime() {
+        let mut extra = vec![];
+        let pins = vec!["fixed.exe".into()];
+        let mut windows = vec![task(3, "second"), task(2, "first"), task(1, "fixed")];
+        sync_running(&mut extra, &pins, &[], &windows);
+        assert_eq!(extra, [r"c:\tools\first.exe", r"c:\tools\second.exe"]);
+        windows.reverse();
+        windows.push(task(4, "first"));
+        sync_running(&mut extra, &pins, &[], &windows);
+        assert_eq!(extra.len(), 2);
+        assert_eq!(matches(&extra[0], &[], &windows).len(), 2);
+        windows.retain(|t| t.h != 2 && t.h != 4);
+        sync_running(&mut extra, &pins, &[], &windows);
+        assert_eq!(extra, [r"c:\tools\second.exe"]);
+        sync_running(&mut extra, &[], &[], &[]);
+        assert!(extra.is_empty());
+    }
+}

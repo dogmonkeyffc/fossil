@@ -236,7 +236,7 @@ impl Runtime {
                         break;
                     }
                     send(tid);
-                    std::thread::sleep(Duration::from_millis(1250));
+                    std::thread::sleep(Duration::from_millis(650));
                 }
             });
             let (tray_tx, tray_rx) = tray_worker();
@@ -250,6 +250,7 @@ impl Runtime {
                 cfg,
                 apps: vec![],
                 tasks: vec![],
+                extra: vec![],
                 icons: HashMap::new(),
                 requested: HashSet::new(),
                 request,
@@ -360,6 +361,9 @@ impl Runtime {
         }
     }
     fn save(&mut self, key: &str) {
+        if key == "txt" {
+            self.d.sync_running();
+        }
         if let Err(e) = self.d.cfg.save(key) {
             message(&format!("无法保存设置：{e}"))
         }
@@ -466,10 +470,15 @@ impl Runtime {
                         }
                     }
                     self.d.apps = a;
+                    self.d.sync_running();
                     self.refresh()
                 }
                 Update::Icon(p, b) => {
-                    if self.d.cfg.pins.contains(&p) || p == BIN || p == DOWNLOAD {
+                    if self.d.cfg.pins.contains(&p)
+                        || self.d.extra.contains(&p)
+                        || p == BIN
+                        || p == DOWNLOAD
+                    {
                         self.views[0].dirty = true;
                     }
                     self.d.icons.insert(p, b);
@@ -478,6 +487,7 @@ impl Runtime {
                 }
                 Update::Tasks(t) => {
                     self.d.tasks = t;
+                    self.d.sync_running();
                     self.views[0].dirty = true
                 }
             }
@@ -553,6 +563,11 @@ impl Runtime {
     fn context(&mut self, i: usize, action: A) {
         let h = self.views[i].hwnd;
         match action {
+            A::Item(p) if self.d.extra.contains(&p) => {
+                if menu(h, &["固定到 Dock".into()]) == Some(0) {
+                    self.pin(p)
+                }
+            }
             A::Item(p) if self.d.cfg.pins.contains(&p) => {
                 if menu(h, &[format!("取消固定 {}", self.d.name(&p))]) == Some(0) {
                     self.pin(p)
