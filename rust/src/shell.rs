@@ -217,11 +217,15 @@ pub fn focus(t: &Task) {
         if IsWindow(h) == 0 {
             return;
         }
-        if GetForegroundWindow() == h && IsIconic(h) == 0 {
-            ShowWindowAsync(h, SW_MINIMIZE);
+        let minimized = IsIconic(h) != 0;
+        if GetForegroundWindow() == h && !minimized {
+            if ShowWindowAsync(h, SW_MINIMIZE) == 0 {
+                PostMessageW(h, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0);
+            }
         } else {
-            if IsIconic(h) != 0 {
-                ShowWindowAsync(h, SW_RESTORE);
+            // Some windows (e.g. Argus) accept activation while still minimized.
+            if minimized && ShowWindowAsync(h, SW_RESTORE) == 0 {
+                PostMessageW(h, WM_SYSCOMMAND, SC_RESTORE as usize, 0);
             }
             SetForegroundWindow(h);
         }
